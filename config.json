@@ -1,0 +1,35 @@
+{
+  "_comment": "All invented numbers (profits, losses, thresholds, guardrails, limit bands) are explicit assumptions for this teaching simulator, modeled on an illustrative ₹50,000 unsecured personal loan.",
+  "product_scenario": {
+    "name": "₹50,000 Unsecured Personal Loan",
+    "currency": "INR",
+    "average_loan_amount": 50000
+  },
+  "data": {
+    "csv_path": "data/cs-training.csv",
+    "synthetic_rows": 15000,
+    "random_state": 0
+  },
+  "preprocessing": {
+    "utilization_clip_upper": 2.5,
+    "test_size": 0.2,
+    "val_size_of_remaining": 0.25
+  },
+  "economics_assumptions": {
+    "gain_per_good_customer": 6000.0,
+    "loss_per_default": 37500.0,
+    "sensitivity_loss_scenarios": [25000.0, 37500.0, 50000.0]
+  },
+  "policy": {
+    "cutoff_min": 0.02,
+    "cutoff_max": 0.40,
+    "cutoff_step": 0.02,
+    "max_approved_default_rate_guardrail": 0.06,
+    "min_missing_income_approval_ratio": 0.5
+  },
+  "illustrative_limit_bands": [
+    {"max_pd": 0.03, "tier": "Tier A", "starting_limit": 100000, "note": "Low risk tier"},
+    {"max_pd": 0.06, "tier": "Tier B", "starting_limit": 50000, "note": "Moderate risk tier"},
+    {"max_pd": 0.10, "tier": "Tier C", "starting_limit": 20000, "note": "Borderline risk tier"}
+  ]
+}
