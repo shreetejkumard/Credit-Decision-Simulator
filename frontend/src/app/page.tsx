@@ -191,7 +191,7 @@ export default function Home() {
     } catch (err) {
       setApiError(
         err instanceof Error
-          ? `${err.message}. Make sure api.py is running on port 8000.`
+          ? `${err.message}. Could not reach backend (${API_BASE || "local proxy"}). If using Render free tier, wait 20-30s for wake-up and retry.`
           : "Failed to reach API."
       );
     } finally {
@@ -380,9 +380,17 @@ export default function Home() {
 
           <div className="rounded-3xl border border-[#E6E0D4] bg-white p-8 shadow-sm">
             {apiError && (
-              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-center gap-3">
-                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                <div>{apiError}</div>
+              <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                  <div>{apiError}</div>
+                </div>
+                <button
+                  onClick={runSimulation}
+                  className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             )}
 

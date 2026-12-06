@@ -37,10 +37,16 @@ app.add_middleware(
 )
 
 
-@lru_cache(maxsize=2)
-def get_bundle(include_age: bool) -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def get_raw_data() -> tuple[dict[str, Any], pd.DataFrame, str]:
     cfg = load_config("config.json")
     df, source = load_credit_data(cfg)
+    return cfg, df, source
+
+
+@lru_cache(maxsize=2)
+def get_bundle(include_age: bool, train_v2: bool = True) -> dict[str, Any]:
+    cfg, df, source = get_raw_data()
     X, y = prepare_features(
         df,
         utilization_clip_upper=cfg["preprocessing"]["utilization_clip_upper"],
@@ -54,13 +60,18 @@ def get_bundle(include_age: bool) -> dict[str, Any]:
         random_state=cfg["data"]["random_state"],
     )
     model, val_auc, test_auc = train_risk_model(splits)
-    tree_model, tree_val_auc, tree_test_auc = train_tree_model(
-        splits, random_state=cfg["data"]["random_state"]
-    )
     val_pd = model.predict_proba(splits.X_val)[:, 1]
     test_pd = model.predict_proba(splits.X_test)[:, 1]
-    tree_val_pd = tree_model.predict_proba(splits.X_val)[:, 1]
-    tree_test_pd = tree_model.predict_proba(splits.X_test)[:, 1]
+
+    if train_v2:
+        tree_model, tree_val_auc, tree_test_auc = train_tree_model(
+            splits, random_state=cfg["data"]["random_state"]
+        )
+        tree_val_pd = tree_model.predict_proba(splits.X_val)[:, 1]
+        tree_test_pd = tree_model.predict_proba(splits.X_test)[:, 1]
+    else:
+        tree_val_auc, tree_test_auc = 0.0, 0.0
+        tree_val_pd, tree_test_pd = val_pd, test_pd
 
     return {
         "cfg": cfg,
@@ -99,6 +110,12 @@ class ApplicantRequest(BaseModel):
     cutoff: float = 0.12
 
 
+@app.on_event("startup")
+def warm_models() -> None:
+    get_bundle(True, train_v2=True)
+    get_bundle(False, train_v2=False)
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -106,8 +123,8 @@ def health() -> dict[str, str]:
 
 @app.post("/api/simulate")
 def simulate(req: SimulateRequest) -> dict[str, Any]:
-    bundle = get_bundle(req.include_age)
-    other_bundle = get_bundle(not req.include_age)
+    bundle = get_bundle(req.include_age, train_v2=True)
+    other_bundle = get_bundle(not req.include_age, train_v2=False)
     cfg = bundle["cfg"]
     splits = bundle["splits"]
 
