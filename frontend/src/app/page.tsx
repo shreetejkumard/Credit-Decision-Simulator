@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -22,87 +22,13 @@ import {
   UserCheck,
   XCircle,
 } from "lucide-react";
-import { PolicyCharts, PolicyRow } from "../components/PolicyCharts";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
-
-interface SimulationResponse {
-  scenario: { name?: string; currency?: string; average_loan_amount?: number };
-  illustrative_limit_bands: {
-    max_pd: number;
-    tier: string;
-    starting_limit: number;
-    note: string;
-  }[];
-  data: {
-    source: string;
-    total_rows: number;
-    test_rows: number;
-    default_rate: number;
-    missing_income_rate: number;
-  };
-  defaults: {
-    gain: number;
-    loss: number;
-    effective_loss: number;
-    cutoff_min: number;
-    cutoff_max: number;
-    cutoff_step: number;
-    max_default_guardrail: number;
-    min_missing_income_ratio: number;
-  };
-  models: {
-    v1_val_auc: number;
-    v1_test_auc: number;
-    v2_val_auc: number;
-    v2_test_auc: number;
-  };
-  recommended_cutoff: number;
-  active_cutoff: number;
-  val_at_active: PolicyRow;
-  test_at_active: PolicyRow;
-  policy_table: PolicyRow[];
-  sensitivity: {
-    loss_per_default: number;
-    best_cutoff: number;
-    approval_rate: number;
-    bad_rate_approved: number;
-    profit_per_1000: number;
-  }[];
-  v1_vs_v2: {
-    model: string;
-    val_auc: number;
-    test_auc: number;
-    val_cutoff: number;
-    test_approval_rate: number;
-    test_default_rate: number;
-    test_profit_per_1000: number;
-    explainability: string;
-  }[];
-  age_comparison: {
-    variant: string;
-    val_auc: number;
-    test_auc: number;
-  }[];
-}
-
-interface ApplicantResponse {
-  index: number;
-  total_test: number;
-  predicted_pd: number;
-  actual_default: number;
-  decision: string;
-  tier: string;
-  starting_limit: number;
-  limit_note: string;
-  top_reasons: {
-    feature: string;
-    label: string;
-    contribution: number;
-    raw_value: number | null;
-  }[];
-  features: { key: string; label: string; value: number | null }[];
-}
+import { PolicyCharts } from "../components/PolicyCharts";
+import {
+  computeSimulation,
+  getApplicantFromBundle,
+  getPresetApplicantFromBundle,
+  type SimBundle,
+} from "../lib/creditSimulator";
 
 const PRODUCT_PRESETS = [
   {
@@ -149,55 +75,49 @@ export default function Home() {
   const [loss, setLoss] = useState(37500);
   const [stressMult, setStressMult] = useState(1.0);
   const [maxDefaultGuardrail, setMaxDefaultGuardrail] = useState(0.06);
-  const [minMissingRatio, setMinMissingRatio] = useState(0.5);
+  const [minMissingRatio] = useState(0.5);
   const [enforceGuardrails, setEnforceGuardrails] = useState(true);
   const [selectedCutoff, setSelectedCutoff] = useState<number | null>(null);
 
-  // API state
-  const [sim, setSim] = useState<SimulationResponse | null>(null);
-  const [loadingSim, setLoadingSim] = useState(true);
-  const [apiError, setApiError] = useState<string | null>(null);
+  // Bundle data loaded once from /sim_bundle.json
+  const [bundle, setBundle] = useState<SimBundle | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Applicant
   const [applicantIdx, setApplicantIdx] = useState(0);
   const [activePreset, setActivePreset] = useState<string | null>(null);
-  const [applicant, setApplicant] = useState<ApplicantResponse | null>(null);
-  const [loadingApplicant, setLoadingApplicant] = useState(false);
 
-  const runSimulation = useCallback(async () => {
-    setLoadingSim(true);
-    setApiError(null);
+  const loadBundle = async () => {
+    setLoadError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/simulate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          include_age: includeAge,
-          gain,
-          loss,
-          stress_mult: stressMult,
-          max_default_guardrail: maxDefaultGuardrail,
-          min_missing_income_ratio: minMissingRatio,
-          enforce_guardrails: enforceGuardrails,
-          selected_cutoff: selectedCutoff,
-        }),
-      });
-      if (!res.ok) throw new Error(`API error (${res.status})`);
-      const data: SimulationResponse = await res.json();
-      setSim(data);
-      if (selectedCutoff === null) {
-        setSelectedCutoff(data.recommended_cutoff);
-      }
+      const res = await fetch("/sim_bundle.json");
+      if (!res.ok) throw new Error(`Failed to load model data (${res.status})`);
+      const data: SimBundle = await res.json();
+      setBundle(data);
     } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? `${err.message}. Could not reach backend (${API_BASE || "local proxy"}). If using Render free tier, wait 20-30s for wake-up and retry.`
-          : "Failed to reach API."
-      );
-    } finally {
-      setLoadingSim(false);
+      setLoadError(err instanceof Error ? err.message : "Failed to load simulation bundle.");
     }
+  };
+
+  useEffect(() => {
+    loadBundle();
+  }, []);
+
+  // Live simulation computed synchronously whenever any slider or rule changes
+  const sim = useMemo(() => {
+    if (!bundle) return null;
+    return computeSimulation(bundle, {
+      include_age: includeAge,
+      gain,
+      loss,
+      stress_mult: stressMult,
+      max_default_guardrail: maxDefaultGuardrail,
+      min_missing_income_ratio: minMissingRatio,
+      enforce_guardrails: enforceGuardrails,
+      selected_cutoff: selectedCutoff,
+    });
   }, [
+    bundle,
     includeAge,
     gain,
     loss,
@@ -208,57 +128,24 @@ export default function Home() {
     selectedCutoff,
   ]);
 
-  useEffect(() => {
-    runSimulation();
-  }, [runSimulation]);
-
-  const fetchApplicant = useCallback(
-    async (idx: number, cutoffVal: number) => {
-      setLoadingApplicant(true);
-      try {
-        const res = await fetch(`${API_BASE}/api/applicant`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            index: idx,
-            include_age: includeAge,
-            cutoff: cutoffVal,
-          }),
-        });
-        if (!res.ok) return;
-        const data: ApplicantResponse = await res.json();
-        setApplicant(data);
-      } finally {
-        setLoadingApplicant(false);
-      }
-    },
-    [includeAge]
-  );
-
   const activeCutoff = sim?.active_cutoff ?? 0.12;
 
-  useEffect(() => {
-    if (enteredDashboard) {
-      fetchApplicant(applicantIdx, activeCutoff);
-    }
-  }, [enteredDashboard, applicantIdx, activeCutoff, fetchApplicant]);
+  const applicant = useMemo(() => {
+    if (!bundle) return null;
+    return getApplicantFromBundle(bundle, applicantIdx, includeAge, activeCutoff);
+  }, [bundle, applicantIdx, includeAge, activeCutoff]);
 
-  const loadPresetApplicant = async (kind: string) => {
-    setLoadingApplicant(true);
+  const loadPresetApplicant = (kind: string) => {
+    if (!bundle) return;
     setActivePreset(kind);
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/applicant/preset/${kind}?include_age=${includeAge}&cutoff=${activeCutoff}&after=${applicantIdx}`
-      );
-      if (!res.ok) throw new Error(`Preset error (${res.status})`);
-      const data: ApplicantResponse = await res.json();
-      setApplicantIdx(data.index);
-      setApplicant(data);
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Failed to load preset applicant.");
-    } finally {
-      setLoadingApplicant(false);
-    }
+    const next = getPresetApplicantFromBundle(
+      bundle,
+      kind,
+      includeAge,
+      activeCutoff,
+      applicantIdx
+    );
+    setApplicantIdx(next.index);
   };
 
   const applyProductPreset = (presetId: string) => {
@@ -278,7 +165,6 @@ export default function Home() {
     setLoss(37500);
     setStressMult(1.0);
     setMaxDefaultGuardrail(0.06);
-    setMinMissingRatio(0.5);
     setEnforceGuardrails(true);
     setSelectedCutoff(null);
   };
@@ -353,7 +239,7 @@ export default function Home() {
       {/* GUIDED 3-STEP SETUP FLOW */}
       {!enteredDashboard ? (
         <main className="max-w-4xl w-full mx-auto px-6 py-10 flex-1 flex flex-col justify-center">
-          {/* Untickable Stepper Indicator (Next button only advances steps) */}
+          {/* Untickable Stepper Indicator */}
           <div className="flex items-center justify-center gap-3 mb-8 select-none">
             {[
               { n: 1, label: "1. Choose Loan Scenario" },
@@ -379,14 +265,14 @@ export default function Home() {
           </div>
 
           <div className="rounded-3xl border border-[#E6E0D4] bg-white p-8 shadow-sm">
-            {apiError && (
+            {loadError && (
               <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                  <div>{apiError}</div>
+                  <div>{loadError}</div>
                 </div>
                 <button
-                  onClick={runSimulation}
+                  onClick={loadBundle}
                   className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
                 >
                   Retry
@@ -617,7 +503,7 @@ export default function Home() {
                     </div>
                   </div>
                 ) : (
-                  <div className="p-6 text-sm text-[#6E675F]">Computing simulation…</div>
+                  <div className="p-6 text-sm text-[#6E675F]">Loading simulation data…</div>
                 )}
 
                 <div className="flex justify-between pt-2">
@@ -645,10 +531,18 @@ export default function Home() {
       ) : (
         /* SPACIOUS BEIGE & WHITE DASHBOARD */
         <main className="max-w-7xl w-full mx-auto px-6 py-7 space-y-6 flex-1">
-          {apiError && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-center gap-3">
-              <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-              <div>{apiError}</div>
+          {loadError && (
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                <div>{loadError}</div>
+              </div>
+              <button
+                onClick={loadBundle}
+                className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -805,18 +699,17 @@ export default function Home() {
                 4. Project Overview
               </button>
             </div>
-
-            {loadingSim && (
-              <span className="text-xs font-mono text-emerald-700 animate-pulse">
-                Updating simulation…
-              </span>
-            )}
           </div>
+
+          {!sim && !loadError && (
+            <div className="rounded-2xl border border-[#E6E0D4] bg-white p-10 text-center text-sm text-[#6E675F]">
+              Loading 150,000-borrower risk model outputs…
+            </div>
+          )}
 
           {/* TAB 1: POLICY SIMULATOR */}
           {tab === "policy" && sim && (
             <div className="space-y-6">
-              {/* Plain-English Policy Slider */}
               <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                   <div>
@@ -860,7 +753,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* 4 Clean KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="rounded-2xl border border-[#E6E0D4] bg-white p-5 shadow-sm">
                   <div className="text-xs font-medium text-[#6E675F]">Approval Rate (Validation)</div>
@@ -912,7 +804,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Charts (points are also clickable) */}
               <PolicyCharts
                 data={sim.policy_table}
                 activeCutoff={activeCutoff}
@@ -920,7 +811,6 @@ export default function Home() {
                 onSelectCutoff={(c) => setSelectedCutoff(c)}
               />
 
-              {/* Policy Table */}
               <div className="rounded-2xl border border-[#E6E0D4] bg-white overflow-hidden shadow-sm">
                 <div className="px-6 py-4 border-b border-[#E6E0D4] flex items-center justify-between bg-[#FAF8F4]">
                   <div>
@@ -994,7 +884,10 @@ export default function Home() {
                     Test Applicant #
                   </label>
                   <button
-                    onClick={() => setApplicantIdx((i) => Math.max(0, i - 1))}
+                    onClick={() => {
+                      setActivePreset(null);
+                      setApplicantIdx((i) => Math.max(0, i - 1));
+                    }}
                     className="p-1.5 rounded-lg border border-[#DCD5C7] bg-[#FAF8F4] hover:bg-[#EFEAE0] cursor-pointer"
                     title="Previous applicant"
                   >
@@ -1005,15 +898,19 @@ export default function Home() {
                     min={0}
                     max={(applicant?.total_test ?? 30000) - 1}
                     value={applicantIdx}
-                    onChange={(e) => setApplicantIdx(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={(e) => {
+                      setActivePreset(null);
+                      setApplicantIdx(Math.max(0, Number(e.target.value) || 0));
+                    }}
                     className="w-24 rounded-xl bg-[#FAF8F4] border border-[#DCD5C7] px-3 py-1.5 text-sm font-mono text-[#1F1D1A] text-center"
                   />
                   <button
-                    onClick={() =>
+                    onClick={() => {
+                      setActivePreset(null);
                       setApplicantIdx((i) =>
                         Math.min((applicant?.total_test ?? 30000) - 1, i + 1)
-                      )
-                    }
+                      );
+                    }}
                     className="p-1.5 rounded-lg border border-[#DCD5C7] bg-[#FAF8F4] hover:bg-[#EFEAE0] cursor-pointer"
                     title="Next applicant"
                   >
@@ -1096,13 +993,10 @@ export default function Home() {
                       >
                         {applicant.actual_default === 1 ? "Defaulted (90+ DPD)" : "Repaid On Time"}
                       </div>
-                      <div className="text-xs text-[#7A736A] mt-1">
-                        {loadingApplicant ? "Loading…" : "Historical ground truth"}
-                      </div>
+                      <div className="text-xs text-[#7A736A] mt-1">Historical ground truth</div>
                     </div>
                   </div>
 
-                  {/* Top 3 Risk Drivers */}
                   <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                     <div className="flex items-center gap-2 mb-4">
                       <Activity className="w-4 h-4 text-amber-600" />
@@ -1145,7 +1039,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Raw Feature Grid */}
                   <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                     <h3 className="text-sm font-semibold text-[#1F1D1A] mb-3">
                       Borrower Application Details
@@ -1165,7 +1058,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Step 8: Limit Bands */}
                   {sim && sim.illustrative_limit_bands?.length > 0 && (
                     <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1210,7 +1102,6 @@ export default function Home() {
           {/* TAB 3: SENSITIVITY, V1 VS V2 & FAIRNESS */}
           {tab === "sensitivity" && sim && (
             <div className="space-y-6">
-              {/* v1 vs v2 Comparison */}
               <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                 <div className="flex items-center gap-2 mb-3">
                   <Sparkles className="w-4 h-4 text-emerald-700" />
@@ -1252,7 +1143,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* 3-Scenario Loss Sensitivity (Clickable to apply scenario!) */}
               <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div className="flex items-center gap-2">
@@ -1305,7 +1195,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* With vs Without Age + Reject Inference */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm">
                   <h3 className="text-sm font-semibold text-[#1F1D1A] mb-3">
@@ -1375,7 +1264,6 @@ export default function Home() {
                 </p>
               </div>
 
-              {/* Setup Steps 1, 2, 3 */}
               <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm space-y-4">
                 <h3 className="text-sm font-semibold text-[#1F1D1A]">
                   Setup Flow (Steps 1 to 3 Before Entering the Dashboard)
@@ -1415,7 +1303,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Inside the Dashboard: What each tab does & shows */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="rounded-2xl border border-[#E6E0D4] bg-white p-6 shadow-sm space-y-2">
                   <div className="text-sm font-semibold text-[#1F1D1A]">

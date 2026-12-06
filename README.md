@@ -104,6 +104,7 @@ cd ..
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe evaluate.py
+.\.venv\Scripts\python.exe export_vercel_data.py
 .\start.bat
 ```
-Then open `http://localhost:3000` for the Next.js/React dashboard (or `.\.venv\Scripts\python.exe -m streamlit run app.py` for the Streamlit version).
+Then open `http://localhost:3000` for the all-in-one Next.js/React dashboard (or `.\.venv\Scripts\python.exe -m streamlit run app.py` for the Streamlit version).
