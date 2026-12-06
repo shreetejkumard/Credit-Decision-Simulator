@@ -79,12 +79,6 @@ All economic, threshold, and limit numbers are explicit, invented assumptions fo
 3. **Handling Missing Income & `age`:** Preserved `income_missing` as an explicit feature + guardrail rather than dropping rows; benchmarked `age` removal (`0.803` → `0.798` Test AUC) and noted fair-lending compliance review before production use.
 - See [POLICY_MEMO.md](POLICY_MEMO.md) for the full 1-page policy memo, risks (including **reject inference**), and monitoring plan.
 
-## Risks & Roadmap
-- **Risks:** Unfair model (`age` sensitivity), macro regime drift, unexplainable declines, and **reject inference** (a real lender only observes repayment outcomes for approved applicants).
-- **Roadmap:**
-  - **v1:** Interpretable Logistic Regression, PD cut-off slider, policy table/charts, top-3 reasons, illustrative limit bands.
-  - **v2:** Benchmark readable scorecard against a gradient-boosted tree model (`HistGradientBoostingClassifier`).
-  - **v3:** Monitoring alerts when applicant feature mix shifts (PSI drift).
 
 ## Not In Scope
 - Real lending, real customer PII, automated final credit decisions, and reject-inference modeling.
@@ -107,4 +101,3 @@ cd ..
 .\.venv\Scripts\python.exe export_vercel_data.py
 .\start.bat
 ```
-Then open `http://localhost:3000` for the all-in-one Next.js/React dashboard (or `.\.venv\Scripts\python.exe -m streamlit run app.py` for the Streamlit version).
