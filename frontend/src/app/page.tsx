@@ -899,8 +899,12 @@ export default function Home() {
                     max={(applicant?.total_test ?? 30000) - 1}
                     value={applicantIdx}
                     onChange={(e) => {
+                      const maxIdx = (applicant?.total_test ?? 30000) - 1;
+                      const parsed = parseInt(e.target.value, 10);
                       setActivePreset(null);
-                      setApplicantIdx(Math.max(0, Number(e.target.value) || 0));
+                      setApplicantIdx(
+                        Number.isNaN(parsed) ? 0 : Math.min(maxIdx, Math.max(0, parsed))
+                      );
                     }}
                     className="w-24 rounded-xl bg-[#FAF8F4] border border-[#DCD5C7] px-3 py-1.5 text-sm font-mono text-[#1F1D1A] text-center"
                   />
@@ -917,7 +921,8 @@ export default function Home() {
                     <ChevronRight className="w-4 h-4 text-[#1F1D1A]" />
                   </button>
                   <span className="text-xs text-[#7A736A] font-mono ml-1">
-                    of {(applicant?.total_test ?? 30000).toLocaleString()}
+                    (0 to {((applicant?.total_test ?? 30000) - 1).toLocaleString()} of{" "}
+                    {(applicant?.total_test ?? 30000).toLocaleString()} test borrowers)
                   </span>
                 </div>
 
